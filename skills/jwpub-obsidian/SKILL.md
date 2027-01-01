@@ -1,95 +1,102 @@
 ---
 name: jwpub-obsidian
-description: "Wandelt .jwpub-Dateien (JW-Library-Publikationen, Schulungen, Lerneinheiten, Kursunterlagen, Stundenpläne) direkt in bereinigte Obsidian-Notizen um, mit https://www.jw.org/finder-Links, Wikilinks innerhalb der Publikation, Stundenplan-Tabelle (Tage als Spalten), Ordnern pro Wochentag und ZIP. Verwenden, sobald eine .jwpub-Datei hochgeladen oder genannt wird und konvertiert, exportiert oder in Obsidian, Markdown, Notizen oder einen „Vault“ übernommen werden soll. (English: converts .jwpub files into clean Obsidian Markdown notes.)"
+description: "Converts .jwpub files (JW Library publications, schools, lessons, course material, schedules; German, English and other languages) directly into clean Obsidian notes, with https://www.jw.org/finder links, wikilinks within the publication, a schedule table (days as columns), one folder per weekday, and a ZIP. Use when a .jwpub file is uploaded or mentioned and should be converted, exported, or brought into Obsidian, Markdown, notes, or a vault."
 license: MIT
-compatibility: Benötigt Python 3.9+, beautifulsoup4 und entweder das Paket cryptography oder das Programm openssl. Kein Internetzugriff nötig, wenn beides vorhanden ist.
+compatibility: Requires Python 3.9+, beautifulsoup4, and either the cryptography package or the openssl program. No internet access needed once these are present.
 ---
 
-# JWPUB-Dateien → Obsidian-Notizen
+# JWPUB files → Obsidian notes
 
-Der Nutzer gibt eine oder mehrere `.jwpub`-Dateien an. Andere Eingaben (z. B. HTML-Exporte) werden nicht unterstützt; frage dann nach der `.jwpub`-Datei. Er möchte daraus einen Obsidian-Ordner, den er direkt in seinen Vault ziehen kann. Antworte in der Sprache des Nutzers.
+The user provides one or more `.jwpub` files. Other input (such as HTML exports) is not supported; ask for the `.jwpub` file instead. The user wants an Obsidian folder that can be dragged straight into a vault. Reply in the user's language.
 
-`<skill>` steht unten für den Ordner, in dem diese `SKILL.md` liegt. Die Anleitung setzt nur voraus, dass du Dateien lesen und Shell-Befehle ausführen kannst. Geht das in deiner Umgebung nicht, sage das und nenne dem Nutzer den Befehl zum Selbstausführen.
+Below, `<skill>` is the folder that contains this `SKILL.md`. These instructions only assume that you can read files and run shell commands. If your environment cannot do that, say so and give the user the command to run themselves.
 
-## Ablauf
+## Steps
 
-1. **Dateien nicht einzeln abtippen.** Das Skript `scripts/convert.py` erledigt Parsing, Bereinigung, Links, Stundenplan, Ordner, Zurück-Links und ZIP in einem Lauf. Handarbeit führt zu Inkonsistenzen zwischen 20+ Dateien.
+1. **Do not retype files by hand.** The script `scripts/convert.py` handles parsing, cleanup, links, schedule, folders, back links and ZIP in one run. Manual work leads to inconsistencies across 20+ files.
 
-2. **Ordnernamen festlegen.** Kurz und lesbar aus dem Thema ableiten (z. B. `Aeltestenschule`, `Pionierdienstschule`). Ohne `--folder-name` heißt der Ordner wie der Stundenplan bzw. die Publikation, sonst „JW Notizen“.
+2. **Choose a folder name.** Short and readable, based on the topic (e.g. `Elders School`, `Pionierdienstschule`). Without `--folder-name` the folder is named after the schedule or the publication.
 
-3. **Skript ausführen** (Uploads sind unveränderliche Originale; das Skript liest sie nur):
+3. **Run the script** (it only reads the originals, never changes them):
    ```bash
-   python3 -I <skill>/scripts/convert.py --out <Ausgabeordner> \
-     --folder-name "<Ordner>" --tags "<thema>,<kurs>" --zip <Datei>.jwpub
+   python3 -I <skill>/scripts/convert.py --out <output folder> \
+     --folder-name "<folder>" --tags "<topic>,<course>" --zip <file>.jwpub
    ```
-   `<Ausgabeordner>` ist ein temporärer bzw. beschreibbarer Ordner, nicht der Vault selbst. Das Ergebnis erst danach in den Vault kopieren. Unter Windows heißt der Befehl meist `py -3` statt `python3`.
-   Benötigt `beautifulsoup4` und zusätzlich das Python-Paket `cryptography` **oder** das Programm `openssl` (das Skript nimmt, was da ist). Fehlt etwas: `python3 -m venv <venv>` anlegen und darin `pip install -r <skill>/scripts/requirements.txt` ausführen.
-   Optionen:
-   - `--links jworg` (Standard: `https://www.jw.org/finder?…` für Bibelstellen und Publikationen) | `jwpub` (Original behalten) | `jwlibrary` (altes Schema `jwlibrary://`; funktioniert mit der neuen JW-Library-App nicht mehr, nur auf ausdrücklichen Wunsch)
-   - `--images` – Bilder aus der `.jwpub` nach `Medien/` kopieren und einbetten. Ohne die Option meldet das Skript nur die Anzahl; bei vielen Bildern wird der Ordner groß (S-34: 66 MB), also vorher fragen
-   - `--overwrite` – vorhandenen Zielordner **vollständig ersetzen**. Ohne die Option bricht das Skript ab, wenn er existiert. Nur für den eigenen Ausgabeordner verwenden, nie für einen Ordner im Vault mit eigenen Notizen
-   - `--titles titel.json` – Titel pro Lektionsnummer, siehe Schritt 4
+   `<output folder>` is a temporary or writable folder, not the vault itself. Copy the result into the vault afterwards. On Windows the command is usually `py -3` instead of `python3`.
 
-4. **Titel prüfen.** Die Titel stehen richtig geschrieben in der Datenbank, hier ist meist nichts zu tun. Meldet das Skript `HINWEIS: Titel in GROSSBUCHSTABEN …` oder soll ein Titel anders lauten, schreibst du eine `titel.json` und lässt das Skript mit `--overwrite` erneut laufen:
+   Requires `beautifulsoup4` plus either the Python package `cryptography` **or** the program `openssl` (the script uses whichever is present). If something is missing, create `python3 -m venv <venv>` and run `pip install -r <skill>/scripts/requirements.txt` in it.
+
+   Options:
+   - `--lang auto` (default) | `de` | `en` – language of the generated labels (schedule, back links, property names). `auto` uses German for German publications and English for all others. The publication text itself is never translated. Only set this if the user wants labels in the other language
+   - `--links jworg` (default: `https://www.jw.org/finder?…` for Bible verses and publications, in the publication's language) | `jwpub` (keep originals) | `jwlibrary` (old `jwlibrary://` scheme; no longer works with the current JW Library app, only on explicit request)
+   - `--images` – copy images from the `.jwpub` and embed them. Without it the script only reports how many there are. Publications with many images produce large folders (60 MB and more), so ask first
+   - `--overwrite` – **completely replace** an existing output folder. Without it the script stops if the folder exists. Only use it for your own output folder, never for a vault folder containing the user's notes
+   - `--titles titles.json` – titles by lesson number, see step 4
+
+4. **Check titles.** Titles are stored with correct capitalization in the database, so usually nothing needs doing. If the script prints `NOTE: Titles in ALL CAPS …`, or a title should be different, write a `titles.json` and run the script again with `--overwrite`:
    ```json
-   {"1": "Komme Jehova näher und lerne von ihm", "2": "Folge dem Christus und lerne von ihm"}
+   {"1": "Learn From and Draw Close to Jehovah", "2": "Learn From and Follow the Christ"}
    ```
-   Die Nummern sind die Lektionsnummern (`lektion` im Frontmatter).
+   The numbers are the lesson numbers (`lesson` or `lektion` in the frontmatter).
 
-5. **Ausgabe des Skripts lesen.** Es meldet defekte Wikilinks und verbliebene jwpub-Links. Beides sollte „keine“ bzw. 0 sein; sonst Ursache beheben, bevor du lieferst.
+5. **Read the script output.** It reports broken wikilinks and remaining jwpub links. These should be `none` and `0`; otherwise fix the cause before delivering.
 
-6. **Stichprobe ansehen** – eine Lektion und ggf. `00 Stundenplan.md` überfliegen: Listen eingerückt, Links ohne Satzzeichen im Linktext, Kästen für Hinweis/Quellen.
+6. **Look at a sample** – one lesson and, if present, the schedule note: lists indented, no punctuation inside link text, callouts for notes and references.
 
-7. **Liefern:** das ZIP als Datei bzw. Download bereitstellen oder, wenn du auf dem Rechner des Nutzers arbeitest, den Pfad nennen. Danach kurz zusammenfassen: Anzahl Notizen, Ordnerstruktur, Linkform, Auffälligkeiten (fast leere Lektionen, Verweise auf mehrere Dokumente, fremdsprachige Links wie `wtlocale=E`). Ein Satz, dass Absatzbereiche (`par=6-7`) einmal getestet werden sollten.
+7. **Deliver:** provide the ZIP as a file or download or, if you are working on the user's computer, state its path. Then summarize briefly: number of notes, folder structure, link form, anything unusual (nearly empty lessons, references to several documents, links to another language). Mention in one sentence that paragraph ranges (`par=6-7`) should be tested once.
 
-## Was das Skript erzeugt
+## What the script creates
 
-**Mit Stundenplan** (erkannt an `<h2>`-Wochentagen):
+Labels are shown as English / German.
+
+**With a schedule** (recognized by German or English weekdays as `<h2>` headings):
 ```
-<Ordner>/
-├── 00 Stundenplan.md        Tabelle: Tage als Spalten, Zeitblöcke als Zeilen
-├── 01-Montag/01 ….md
-├── 02-Dienstag/…
+<folder>/
+├── 00 Schedule.md           table: days as columns, time blocks as rows
+├── 01-Monday/01 ….md
+├── 02-Tuesday/…
 └── …
 ```
-- Zeilen: Vormittag I/II, Nachmittag I/II, dazwischen Pause bzw. Mittagspause (Lücke ≥ 30 Min.). Mehrere Lektionen in einem Block stehen untereinander in einer Zelle.
-- Zelle: Uhrzeit, Wikilink zur Lektion, „(m)“ für Medien, Zusatz (z. B. Videovortrag), Link „JW Library“, Lehrer. Lehrernummern werden weggelassen.
-- Zuordnung Lektion ↔ Stundenplan über die Dokument-ID im Link des Stundenplans.
-- Jede Lektion beginnt mit `← [[00 Stundenplan|Zurück zum Stundenplan]]`.
+- Rows: Morning I/II, Afternoon I/II, with Break or Lunch break (gap ≥ 30 min.) in between. Several lessons in one block are stacked in one cell. 12-hour times (1:00 after 12:00) are sorted correctly and shown as in the original.
+- Cell: time, wikilink to the lesson, "(m)" for media, extra text (e.g. video lecture), link "JW Library", instructor. Instructor numbers are left out.
+- Lessons are matched to the schedule by the document ID in the schedule's links.
+- Each lesson starts with `← [[00 Schedule|Back to schedule]]` / `← [[00 Stundenplan|Zurück zum Stundenplan]]`.
 
-**Ohne Stundenplan:** flacher Ordner mit `00 Übersicht.md` (nummerierte Wikilink-Liste).
+**Without a schedule:** a flat folder with `00 Overview.md` / `00 Übersicht.md` (numbered list of wikilinks).
 
-**Jede Lektion:**
-- Frontmatter: `title`, `lektion`, `stand` (z. B. 10/25), `code` (z. B. scels 801610), `tag`, `tags`.
-- `##`-Abschnitte; „keine/keines“ als kursive Zeile darunter.
-- Klasse `se` → Aufzählungspunkt; `s5`/`sy`, `s6`, `s7` … → je eine Stufe tiefer; Listen (`li`) ebenso. Alle übrigen Absätze (`sb`, `sa`, `si` …) → normaler Absatz.
-- Zwischenüberschriften `h3` → `###`, Tabellen → Markdown-Tabellen.
-- Verweise auf ein anderes Dokument derselben `.jwpub` → Wikilink auf die Notiz (Schulungsunterlagen gibt es auf jw.org nicht, der Finder-Link landet dort auf der Startseite).
-- „Hinweis:“ → `> [!note]`, „Quellen: …“ → `> [!info]` (leere Quellen entfallen).
-- Weiche Trennzeichen entfernt, Leerzeichen/Satzzeichen bereinigt, Satzzeichen aus Linktexten nach außen gezogen.
+**Each lesson:**
+- Frontmatter: `title`, `lesson` / `lektion`, `edition` / `stand` (e.g. 10/25), `code` (e.g. scels 801610), `day` / `tag`, `tags`.
+- `##` sections; "None" / "Keine" as an italic line below the heading.
+- Class `se` → bullet; `s5`/`sy`, `s6`, `s7` … → one level deeper each; lists (`li`) likewise. All other paragraphs (`sb`, `sa`, `si` …) → normal paragraph.
+- Subheadings `h3` → `###`, tables → Markdown tables.
+- Links to another document in the same `.jwpub` → wikilink to that note (school material is not on jw.org; the finder link ends up on the home page).
+- "Note:" / "Hinweis:" → `> [!note]`, "References: …" / "Quellen: …" → `> [!info]` (empty ones are dropped).
+- Soft hyphens removed, spaces and punctuation cleaned up, punctuation moved out of link text.
 
-**Dateinamen** enthalten nur Buchstaben, Ziffern, Leerzeichen und `. _ -` (Gedankenstrich → „ - “, `5:1` → `5.1`), damit die Desktop-App sie nicht verändert und Wikilinks stabil bleiben. Der Anzeigetitel behält die Originalzeichen.
+**File names** contain only letters, digits, spaces and `. _ -` (dash → " - ", `5:1` → `5.1`) so that desktop apps don't change them and wikilinks stay stable. The displayed title keeps the original characters.
 
-## JWPUB-Format (zum Nachvollziehen)
+## JWPUB format (background)
 
-`.jwpub` = ZIP mit `manifest.json` und `contents` (ZIP mit SQLite-Datenbank und Bildern). Tabelle `Document`: `MepsDocumentId` (= `docid` im Link), `Title`, `Content` (zlib + AES-128-CBC; Schlüssel aus `MepsLanguageIndex_Symbol_Year[_IssueTagNumber]`). Angelehnt an [jwpub-toolkit](https://github.com/thenights20/jwpub-toolkit) (MIT, Lizenztext in `scripts/LICENSE-jwpub-toolkit.txt`).
+`.jwpub` = ZIP with `manifest.json` and `contents` (ZIP with an SQLite database and images). Table `Document`: `MepsDocumentId` (= `docid` in links), `Title`, `Content` (zlib + AES-128-CBC; key derived from `MepsLanguageIndex_Symbol_Year[_IssueTagNumber]`). Adapted from [jwpub-toolkit](https://github.com/thenights20/jwpub-toolkit) (MIT, license text in `scripts/LICENSE-jwpub-toolkit.txt`).
 
-Grenzen: Der Stundenplan wird nur mit deutschen Wochentagen erkannt (sonst bleibt er eine normale Notiz). Fuß-/Endnoten aus eigenen Tabellen, Videos und die mitgelieferten Auszüge zitierter Publikationen werden nicht übernommen.
+Limits: Schedules are only recognized in German and English (in other languages they remain a normal note). Footnotes and endnotes from separate tables, videos, and the bundled excerpts from cited publications are not included.
 
-## Linkformate (zum Nachvollziehen)
+## Link formats (background)
 
-| Original | jw.org-Finder |
+`wtlocale` is the language code of the publication (`E` English, `X` German).
+
+| Original | jw.org finder |
 | --- | --- |
-| `jwpub://b/NWTR/24:31:3-24:31:3` | `https://www.jw.org/finder?wtlocale=X&bible=24031003` |
-| `jwpub://p/X:2020244/13-13` | `https://www.jw.org/finder?wtlocale=X&docid=2020244&par=13` |
-| `jwpub://p/X:2013329/6-7` | `…&docid=2013329&par=6-7` |
-| `jwpub://p/X:1101993037/35:852-44:236` | `…&docid=1101993037&par=35-44` |
-| `jwpub://c/X:1001070150/3:12` (Studienanmerkung) | `https://www.jw.org/finder?wtlocale=X&bible=46003012&pub=nwtsty` (Vers in der Studienbibel; Buch = Dokument-ID − 1001070104) |
-| `jwpub://p/X:A/$p/X:B/…` | nur erstes Dokument `A` |
+| `jwpub://b/NWTR/24:31:3-24:31:3` | `https://www.jw.org/finder?wtlocale=E&bible=24031003` |
+| `jwpub://p/E:2020244/13-13` | `https://www.jw.org/finder?wtlocale=E&docid=2020244&par=13` |
+| `jwpub://p/E:2013329/6-7` | `…&docid=2013329&par=6-7` |
+| `jwpub://p/E:1101993037/35:852-44:236` | `…&docid=1101993037&par=35-44` |
+| `jwpub://c/E:1001070150/3:12` (study note) | `https://www.jw.org/finder?wtlocale=E&bible=46003012&pub=nwtsty` (verse in the study Bible; book = document ID − 1001070104) |
+| `jwpub://p/E:A/$p/E:B/…` | first document `A` only |
 
-## Wünsche, die bisher kamen
+## Common follow-up requests
 
-Solche Folgewünsche lassen sich mit Optionen oder einer kleinen Nachbearbeitung lösen, ohne das Skript umzubauen:
-- Originale jwpub-Links behalten → `--links jwpub`
-- Mehrere `.jwpub`-Dateien in einem Ordner → alle zusammen in einem Aufruf übergeben, damit Nummerierung und Links stimmen.
-- Link mit `wtlocale=E` auf Deutsch umstellen → nur nach Rückfrage, weil das Original so verlinkt.
+Solve these with options or a small post-processing step, without rebuilding the script:
+- Keep the original jwpub links → `--links jwpub`
+- Several `.jwpub` files in one folder → pass them all in one call so that numbering and links are consistent. Labels follow the language of the first file.
+- Change a link from one language to another → only after asking, because the original links that way.

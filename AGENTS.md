@@ -1,8 +1,9 @@
-# Hinweise für KI-Agenten
+# Notes for AI agents
 
-Dieses Repository enthält einen Skill nach dem offenen Standard [Agent Skills](https://agentskills.io).
+This repository contains a skill that follows the open [Agent Skills](https://agentskills.io) standard.
 
-- Soll eine `.jwpub`-Datei in Obsidian-/Markdown-Notizen umgewandelt werden: `skills/jwpub-obsidian/SKILL.md` vollständig lesen und befolgen.
-- `skills/jwpub-obsidian/` ist die einzige Quelle. `plugin.json`, `.claude-plugin/` und `.agents/plugins/` enthalten nur Metadaten für die Installation; die Versionsnummer in beiden `plugin.json` gleich halten.
-- Anweisungen in `SKILL.md` werkzeugneutral halten (keine Namen von Werkzeugen oder festen Pfade eines bestimmten Programms).
-- Keine `.jwpub`-Dateien oder daraus erzeugte Inhalte einchecken.
+- To convert a `.jwpub` file into Obsidian or Markdown notes: read `skills/jwpub-obsidian/SKILL.md` completely and follow it.
+- `skills/jwpub-obsidian/` is the only source. `plugin.json`, `.claude-plugin/` and `.agents/plugins/` only hold installation metadata; keep the version number identical in both `plugin.json` files.
+- Keep the instructions in `SKILL.md` tool-neutral (no tool names or fixed paths of a particular program).
+- Text written into notes comes from `LABELS` in `convert.py`; add new labels for every language.
+- Do not commit `.jwpub` files or content generated from them.

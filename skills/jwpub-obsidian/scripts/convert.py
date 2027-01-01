@@ -1,28 +1,46 @@
 #!/usr/bin/env python3
-"""JWPUB-Dateien -> bereinigte Obsidian-Notizen.
+"""Convert .jwpub files into clean Obsidian notes.
 
-Aufruf:
-  python3 convert.py --out <Zielordner> [--links jworg|jwpub|jwlibrary]
-                     [--titles titel.json] [--folder-name NAME] [--tags a,b] [--zip]
-                     [--images] [--overwrite] DATEI.jwpub ...
+Usage:
+  python3 convert.py --out <output folder> [--lang auto|de|en]
+                     [--links jworg|jwpub|jwlibrary] [--titles titles.json]
+                     [--folder-name NAME] [--tags a,b] [--zip]
+                     [--images] [--overwrite] FILE.jwpub ...
 
-- Titel, Reihenfolge und Dokument-IDs kommen aus der Datenbank in der .jwpub-Datei.
-- Ein Stundenplan wird erkannt, wenn seine <h2>-Überschriften Wochentage sind.
-  Dann: Tabelle mit Tagen als Spalten, Ordner pro Wochentag, Zurück-Links.
-- titel.json (optional): {"2": "Komme Jehova näher und lerne von ihm", ...}
-  überschreibt Titel pro Lektionsnummer.
+- Titles, order and document IDs come from the database inside the .jwpub file.
+- Generated labels are German for German publications and English for all others
+  (override with --lang).
+- A schedule is recognized when its <h2> headings are German or English weekdays.
+  Result: a table with days as columns, one folder per weekday, back links.
+- titles.json (optional): {"2": "Learn From and Draw Close to Jehovah", ...}
+  overrides titles by lesson number.
 """
 import argparse, hashlib, io, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, zipfile, zlib
 try:
     from bs4 import BeautifulSoup, NavigableString
 except ImportError:
-    sys.exit("FEHLER: Das Python-Paket 'beautifulsoup4' fehlt (pip install beautifulsoup4).")
+    sys.exit("ERROR: The Python package 'beautifulsoup4' is missing (pip install beautifulsoup4).")
 
-WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag",
+            "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
-# ---------------------------------------------------------------- JWPUB lesen
-# Angelehnt an https://github.com/thenights20/jwpub-toolkit
-# (MIT, Copyright (c) 2025 Dario Ragusa), siehe LICENSE-jwpub-toolkit.txt
+# Labels written into the notes
+LABELS = {
+    "de": {"schedule": "Stundenplan", "overview": "Übersicht", "back": "Zurück zum Stundenplan",
+           "morning": "Vormittag", "afternoon": "Nachmittag", "break": "Pause", "lunch": "Mittagspause",
+           "sources": "Quellen", "legend": "Legende", "media": "Medien", "notes": "JW Notizen",
+           "document": "Dokument", "lesson": "lektion", "edition": "stand", "day": "tag"},
+    "en": {"schedule": "Schedule", "overview": "Overview", "back": "Back to schedule",
+           "morning": "Morning", "afternoon": "Afternoon", "break": "Break", "lunch": "Lunch break",
+           "sources": "References", "legend": "Legend", "media": "Media", "notes": "JW Notes",
+           "document": "Document", "lesson": "lesson", "edition": "edition", "day": "day"},
+}
+# MepsLanguageIndex -> language code in jw.org links
+LOCALES = {0: "E", 1: "S", 2: "X", 3: "F", 4: "I"}
+
+# ---------------------------------------------------------------- Read JWPUB
+# Adapted from https://github.com/thenights20/jwpub-toolkit
+# (MIT, Copyright (c) 2025 Dario Ragusa), see LICENSE-jwpub-toolkit.txt
 JWPUB_XOR = bytes.fromhex("11cbb5587e32846d4c26790c633da289f66fe5842a3a585ce1bc3a294af5ada7")
 
 def aes_cbc_decrypt(key, iv, blob):
@@ -30,21 +48,21 @@ def aes_cbc_decrypt(key, iv, blob):
         from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
     except ImportError:
         if not shutil.which("openssl"):
-            sys.exit("FEHLER: Für .jwpub wird das Python-Paket 'cryptography' oder das Programm 'openssl' benötigt.")
+            sys.exit("ERROR: Reading .jwpub needs the Python package 'cryptography' or the program 'openssl'.")
         return subprocess.run(["openssl", "enc", "-d", "-aes-128-cbc", "-nopad", "-K", key.hex(), "-iv", iv.hex()],
                               input=blob, stdout=subprocess.PIPE, check=True).stdout
     d = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
     return d.update(blob) + d.finalize()
 
 def read_jwpub(path):
-    """-> (Publikationstitel, [{id, docid, title, html}], Medien-ZIP)"""
+    """-> (publication title, [{id, docid, title, html}], media ZIP, language code)"""
     try:
         with zipfile.ZipFile(path) as outer:
             pub = json.loads(outer.read("manifest.json"))["publication"]
             inner = zipfile.ZipFile(io.BytesIO(outer.read("contents")))
         raw = inner.read(pub["fileName"])
     except (zipfile.BadZipFile, KeyError, ValueError) as e:
-        sys.exit(f"FEHLER: {path} ist keine lesbare .jwpub-Datei ({e}).")
+        sys.exit(f"ERROR: {path} is not a readable .jwpub file ({e}).")
     with tempfile.TemporaryDirectory() as tmp:
         db = os.path.join(tmp, "pub.db")
         with open(db, "wb") as fh:
@@ -62,15 +80,20 @@ def read_jwpub(path):
     docs = []
     for did, meps, title, blob in rows:
         if not blob:
-            print(f"HINWEIS: Dokument {did} ({title}) hat keinen Inhalt und wird übersprungen.")
+            print(f"NOTE: Document {did} ({title}) has no content and is skipped.")
             continue
         try:
             html = zlib.decompress(aes_cbc_decrypt(key[:16], key[16:], bytes(blob))).decode("utf-8")
         except (zlib.error, ValueError, subprocess.CalledProcessError) as e:
-            sys.exit(f"FEHLER: {path}: Dokument {did} ({title}) lässt sich nicht entschlüsseln ({e}).")
+            sys.exit(f"ERROR: {path}: document {did} ({title}) cannot be decrypted ({e}).")
         docs.append({"id": did, "docid": str(meps), "title": clean(title or ""),
                      "html": f"<html><body>{html}</body></html>"})
-    return clean(pub.get("title") or symbol), docs, inner
+    locale = LOCALES.get(lang)
+    if not locale:
+        found = re.findall(r"jwpub://p/([A-Z]+):", "".join(d["html"] for d in docs))
+        suffix = re.search(r"_([A-Z]+)\.jwpub$", path)
+        locale = max(set(found), key=found.count) if found else suffix.group(1) if suffix else "E"
+    return clean(pub.get("title") or symbol), docs, inner, locale
 
 # ---------------------------------------------------------------- Links
 def bible_ids(href):
@@ -81,21 +104,21 @@ def bible_ids(href):
     a, z = f"{b1}{c1:03d}{v1:03d}", f"{b2}{c2:03d}{v2:03d}"
     return a if a == z else f"{a}-{z}"
 
-def convert_href(href, mode):
+def convert_href(href, mode, locale):
     if mode == "jwpub" or not href.startswith("jwpub://"):
         return href
-    # jwlibrary:// funktioniert mit der neuen JW-Library-App nicht mehr (nur noch auf Wunsch)
+    # jwlibrary:// no longer works with the current JW Library app (only on request)
     base = "jwlibrary:///finder?" if mode == "jwlibrary" else "https://www.jw.org/finder?"
     rng = bible_ids(href)
     if rng:
-        return f"{base}wtlocale=X&bible={rng}"
+        return f"{base}wtlocale={locale}&bible={rng}"
     first = href[len("jwpub://"):].split("$")[0]
     mm = re.match(r"([pc])/([A-Z]+):(\d+)/?(.*)$", first)
     if not mm:
         return href
     kind, loc, docid, par = mm.groups()
-    if kind == "c":      # Studienanmerkung: Kapitel:Vers im Bibelbuch, kein Absatz
-        book = int(docid) - 1001070104                 # 1001070144 = Matthäus (40) usw.
+    if kind == "c":      # study note: chapter:verse in the Bible book, not a paragraph
+        book = int(docid) - 1001070104                 # 1001070144 = Matthew (40) etc.
         v = re.match(r"(\d+):(\d+)(?:-(\d+):(\d+))?$", par)
         if v and 1 <= book <= 66:
             c1, v1, c2, v2 = (int(x) if x else None for x in v.groups())
@@ -112,25 +135,25 @@ def convert_href(href, mode):
     return out
 
 # ---------------------------------------------------------------- Inline
-def inline(node, mode):
+def inline(node, mode, locale):
     out = []
     for ch in node.children:
         if isinstance(ch, NavigableString):
             out.append(str(ch))
         elif ch.name == "a":
-            text = inline(ch, mode)
-            href = convert_href(ch.get("href", ""), mode)
-            m = re.match(r"^(\s*)(.*?)((?:[\s,;:.]|\sund\b)*)$", text, re.S)
+            text = inline(ch, mode, locale)
+            href = convert_href(ch.get("href", ""), mode, locale)
+            m = re.match(r"^(\s*)(.*?)((?:[\s,;:.]|\s(?:und|and)\b)*)$", text, re.S)
             lead, core, trail = m.groups()
             out.append(f"{lead}[{core}]({href.replace(' ', '%20')}){trail}" if core.strip() else text)
         elif ch.name in ("em", "i"):
-            t = inline(ch, mode)
+            t = inline(ch, mode, locale)
             out.append(f"*{t.strip()}*" if t.strip() else t)
         elif ch.name in ("strong", "b"):
-            t = inline(ch, mode)
+            t = inline(ch, mode, locale)
             out.append(f"**{t.strip()}**" if t.strip() else t)
         else:
-            out.append(inline(ch, mode))
+            out.append(inline(ch, mode, locale))
     return "".join(out)
 
 def clean(s):
@@ -145,9 +168,9 @@ def clean(s):
     return s.strip()
 
 def safe_filename(t):
-    """Nur Buchstaben, Ziffern, Leerzeichen und . _ - (Obsidian/Desktop-sicher)."""
+    """Only letters, digits, spaces and . _ - (safe for Obsidian and desktops)."""
     t = re.sub(r"(\d):(\d)", r"\1.\2", t)          # 5:1 -> 5.1
-    t = re.sub(r"\s*[–—]\s*", " - ", t)               # Gedankenstrich -> " - "
+    t = re.sub(r"\s*[–—]\s*", " - ", t)               # dash -> " - "
     t = t.replace("/", "-").replace(":", " -")
     t = re.sub(r"[^\w .\-]", "", t, flags=re.UNICODE)
     return re.sub(r"\s+", " ", t).strip(" .-")
@@ -155,31 +178,37 @@ def safe_filename(t):
 def yaml_str(t):
     return '"' + t.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
-# ---------------------------------------------------------------- Stundenplan lesen
+# ---------------------------------------------------------------- Read schedule
 def is_schedule(soup):
     return any(h.get_text(strip=True) in WEEKDAYS for h in soup.find_all("h2"))
 
 def parse_schedule(soup):
-    days, cur, slot = [], None, None
+    days, cur, slot, end, h12 = [], None, None, 0, False
     meta = {"stand": "", "code": "", "title": clean(soup.find("h1").get_text(" ", strip=True)) if soup.find("h1") else ""}
     for el in soup.body.find_all(["h2", "p"]):
         cls = (el.get("class") or [""])[0]
         txt = clean(el.get_text(" ", strip=True))
         if el.name == "h2":
-            cur = {"day": txt, "items": []}; days.append(cur); continue
+            cur = {"day": txt, "items": []}; days.append(cur); end = 0; continue
         if cur is None:
             continue
         if cls == "sn":
-            if txt.startswith("Pause"):
+            if txt.startswith(("Pause", "Break")):
                 dur = int((re.search(r"(\d+)", txt) or [0, 15])[1])
                 cur["items"].append({"pause": dur})
-            elif re.match(r"\d{1,2}:\d\d", txt):
-                slot = txt
+            elif re.match(r"\d{1,2}:\d\d\s*[–-]\s*\d{1,2}:\d\d$", txt):
+                slot = re.sub(r"\s*[–-]\s*", "–", txt)
+                start, stop = map(mins, slot.split("–"))
+                if start < end:                        # 12-hour clock: 1:00 after 12:00 is 13:00
+                    start, h12 = start + 720, True
+                if stop < start:
+                    stop, h12 = stop + 720, True
+                end = stop
         elif cls == "si":
             a = el.find("a")
             if a:
                 extra = clean(el.get_text(" ", strip=True).replace(a.get_text(" ", strip=True), ""))
-                cur["items"].append({"time": slot, "title": clean(a.get_text(" ", strip=True)),
+                cur["items"].append({"time": slot, "start": start, "end": stop, "title": clean(a.get_text(" ", strip=True)),
                                      "href": a.get("href", ""), "media": "(m)" in extra,
                                      "extra": extra.replace("(m)", "").strip(" ()"), "teacher": "", "code": ""})
             elif cur["items"] and "time" in cur["items"][-1]:
@@ -190,14 +219,15 @@ def parse_schedule(soup):
             m = re.match(r"(\d\d/\d\d)\s+(\d+)", txt)
             if m:
                 meta["stand"], meta["code"] = m.groups()
+    meta["h12"] = h12
     return days, meta
 
-# ---------------------------------------------------------------- Lektion umwandeln
+# ---------------------------------------------------------------- Convert lesson
 HEADS = ["h1", "h2", "h3", "h4", "h5", "h6"]
 BLOCKS = HEADS + ["p", "li", "table", "img", "figcaption", "dt", "dd", "div"]
 LEVEL = {"se": 0, "s5": 1, "sy": 1, "s6": 2, "s7": 3, "s8": 4, "s9": 5}
 
-def table_lines(table, mode):
+def table_lines(table, mode, locale):
     rows = []
     for tr in table.find_all("tr"):
         cells = []
@@ -206,7 +236,7 @@ def table_lines(table, mode):
             for el in td.find_all(["p", "li"] + HEADS) or [td]:
                 if el.name == "li" and el.find("p"):
                     continue
-                t = clean(inline(el, mode).replace("\n", " "))
+                t = clean(inline(el, mode, locale).replace("\n", " "))
                 if t:
                     parts.append(("• " if el.name == "li" or el.find_parent("li") else "") + t)
             cells.append("<br>".join(parts).replace("|", "\\|"))
@@ -222,15 +252,15 @@ def table_lines(table, mode):
     out = ["| " + " | ".join(r) + " |" for r in rows]
     return [""] + out[:1] + ["|" + " --- |" * n] + out[1:] + [""]
 
-def convert_lesson(soup, mode, images=None):
-    """images: Liste, in der Bildnamen gesammelt werden (None = Bilder weglassen)."""
+def convert_lesson(soup, mode, locale, labels, images=None):
+    """images: list that collects image names (None = leave images out)."""
     stand = code = ""
     lines, stack, seen_h1, skipped = [], [], False, 0
     def para(*ls):
         stack.clear()
         lines.extend(["", *ls, ""])
     def bullet(level, t):
-        # höchstens eine Stufe tiefer als der vorige Punkt, sonst wäre es ein Codeblock
+        # at most one level deeper than the previous item, otherwise it becomes a code block
         while stack and stack[-1] >= level:
             stack.pop()
         depth = len(stack)
@@ -252,15 +282,15 @@ def convert_lesson(soup, mode, images=None):
             continue
         if el.name == "table":
             stack.clear()
-            lines += table_lines(el, mode)
+            lines += table_lines(el, mode, locale)
             continue
         if el.name in ("li", "div", "dt", "dd", "figcaption") and el.find(BLOCKS):
-            continue                                   # Inhalt kommt über die Kindelemente
+            continue                                   # content comes from the child elements
         if el.name == "h1" and not seen_h1:
-            seen_h1 = True                             # ist der Notiztitel
+            seen_h1 = True                             # is the note title
             continue
         cls = (el.get("class") or [""])[0]
-        txt = clean(re.sub(r"\s*\n\s*", " ", inline(el, mode)))
+        txt = clean(re.sub(r"\s*\n\s*", " ", inline(el, mode, locale)))
         if cls == "sx":
             m = re.match(r"(\d\d/\d\d)\s*\*?([^\W\d]\w*)?\*?\s*(\d+)", txt)
             if m:
@@ -272,7 +302,7 @@ def convert_lesson(soup, mode, images=None):
             continue
         if el.name in HEADS:
             plain = txt.replace("**", "")
-            m = re.match(r"(.+?):\s*(\w+)$", plain)     # z. B. "Material zur Vorbereitung: KEINES"
+            m = re.match(r"(.+?):\s*(\w+)$", plain)     # e.g. "Study Guide: None"
             head, rest = (m.group(1), m.group(2)) if m else (plain.rstrip(":"), "")
             para(f"{'#' * max(2, int(el.name[1]))} {head.strip()}")
             if rest:
@@ -280,7 +310,7 @@ def convert_lesson(soup, mode, images=None):
         elif re.match(r"(Quellen|Sources?|References?):", txt):
             body = txt.split(":", 1)[1].strip()
             if body.lower().strip(".") not in ("keine", "none", ""):
-                para("> [!info] Quellen", f"> {body}")
+                para(f"> [!info] {labels['sources']}", f"> {body}")
         elif re.match(r"\*\*(Hinweis|Note)[^*]*:\*\*", txt):
             head, body = re.match(r"\*\*([^*]*):\*\*\s*(.*)$", txt, re.S).groups()
             para(f"> [!note] {head}", f"> {body}")
@@ -293,43 +323,44 @@ def convert_lesson(soup, mode, images=None):
         else:
             para(txt)
     body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
-    body = re.sub(r"(?<!!)\[\[", r"\\[[", body)          # "[" vor einem Link ist kein Wikilink
+    body = re.sub(r"(?<!!)\[\[", r"\\[[", body)          # "[" before a link is not a wikilink
     return body, stand, code, skipped
 
-# ---------------------------------------------------------------- Stundenplan schreiben
+# ---------------------------------------------------------------- Write schedule
 def mins(t):
     h, m = t.split(":"); return int(h) * 60 + int(m)
 
-def fmt(m):
-    return f"{m // 60}:{m % 60:02d}"
+def fmt(m, h12):
+    h = m // 60
+    return f"{h - 12 if h12 and h > 12 else h}:{m % 60:02d}"
 
-def segments(items):
-    """Teilt einen Tag in Blöcke; Trenner = Pause oder Lücke >= 30 Min."""
+def segments(items, labels, h12):
+    """Split a day into blocks; separator = break or gap >= 30 min."""
     segs, seps, cur, end = [], [], [], None
     for it in items:
         if "pause" in it:
             if cur:
                 segs.append(cur); cur = []
-                seps.append(("Pause", f"{fmt(end)}–{fmt(end + it['pause'])}"))
+                seps.append((labels["break"], f"{fmt(end, h12)}–{fmt(end + it['pause'], h12)}"))
                 end += it["pause"]
             continue
-        s, e = [mins(x) for x in it["time"].split("–")]
+        s, e = it["start"], it["end"]
         if cur and end is not None and s - end >= 30:
             segs.append(cur); cur = []
-            seps.append(("Mittagspause", f"{fmt(end)}–{fmt(s)}"))
+            seps.append((labels["lunch"], f"{fmt(end, h12)}–{fmt(s, h12)}"))
         cur.append(it); end = e
     if cur:
         segs.append(cur)
     return segs, seps
 
-def schedule_table(days, link_of):
-    split = {d["day"]: segments(d["items"]) for d in days}
+def schedule_table(days, link_of, labels_of, h12):
+    split = {d["day"]: segments(d["items"], labels_of, h12) for d in days}
     ref = max(split.values(), key=lambda x: len(x[0]))
     n = len(ref[0])
     roman = ["I", "II", "III", "IV"]
-    labels, count = [], {"Vormittag": 0, "Nachmittag": 0}
+    labels, count = [], {labels_of["morning"]: 0, labels_of["afternoon"]: 0}
     for seg in ref[0]:
-        part = "Vormittag" if mins(seg[0]["time"].split("–")[0]) < 12 * 60 else "Nachmittag"
+        part = labels_of["morning" if seg[0]["start"] < 12 * 60 else "afternoon"]
         labels.append(part)
     tot = {p: labels.count(p) for p in set(labels)}
     named = []
@@ -362,50 +393,54 @@ def schedule_table(days, link_of):
     head = ["| | " + " | ".join(d["day"] for d in days) + " |", "| --- |" + " --- |" * len(days)]
     return head + rows
 
-# ---------------------------------------------------------------- Haupt
+# ---------------------------------------------------------------- Main
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("files", nargs="+", metavar="DATEI.jwpub")
+    ap.add_argument("files", nargs="+", metavar="FILE.jwpub")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--lang", default="auto", choices=["auto", "de", "en"], help="language of generated labels")
     ap.add_argument("--links", default="jworg", choices=["jworg", "jwpub", "jwlibrary"])
     ap.add_argument("--titles")
     ap.add_argument("--folder-name")
     ap.add_argument("--tags", default="")
     ap.add_argument("--zip", action="store_true")
-    ap.add_argument("--images", action="store_true", help="Bilder aus .jwpub nach Medien/ übernehmen")
-    ap.add_argument("--overwrite", action="store_true", help="vorhandenen Zielordner ersetzen")
+    ap.add_argument("--images", action="store_true", help="copy images from the .jwpub and embed them")
+    ap.add_argument("--overwrite", action="store_true", help="replace an existing output folder")
     a = ap.parse_args()
     mode = a.links
     wrong = [p for p in a.files if not p.lower().endswith(".jwpub")]
     if wrong:
-        sys.exit(f"FEHLER: Nur .jwpub-Dateien werden unterstützt, nicht: {', '.join(wrong)}")
+        sys.exit(f"ERROR: Only .jwpub files are supported, not: {', '.join(wrong)}")
     titles_override = {int(k): v for k, v in json.load(open(a.titles, encoding="utf-8")).items()} if a.titles else {}
 
     docs, schedule, pub_title, media = [], None, "", {}
+    lang = None if a.lang == "auto" else a.lang
     for p in a.files:
-        title, entries, inner = read_jwpub(p)
+        title, entries, inner, locale = read_jwpub(p)
+        lang = lang or ("de" if locale == "X" else "en")
         pub_title = pub_title or title
         media.update({os.path.basename(n): (inner, n) for n in inner.namelist()})
         for d in entries:
             soup = BeautifulSoup(d["html"], "html.parser")
             if is_schedule(soup) and schedule is None:
-                schedule = soup
+                schedule, schedule_locale = soup, locale
             else:
-                docs.append((soup, d["docid"], d["title"]))
+                docs.append((soup, d["docid"], d["title"], locale))
     if not docs:
-        sys.exit("FEHLER: Keine Dokumente in der Publikation gefunden.")
+        sys.exit("ERROR: No documents found in the publication.")
+    L = LABELS[lang]
     lessons, skipped_images, used_images = [], 0, []
-    # Tragen alle Titel eine eigene Nummer (z. B. S-34, mit Lücken), gilt diese
+    # If every title has its own number (possibly with gaps), use that number
     own = [re.match(r"(\d+)\. ", d[2]) for d in docs]
     own = [int(m.group(1)) for m in own] if all(own) else []
     numbers = own if len(set(own)) == len(docs) else list(range(1, len(docs) + 1))
-    for idx, (soup, docid, title) in zip(numbers, docs):
-        body, stand, code, skipped = convert_lesson(soup, mode, used_images if a.images else None)
+    for idx, (soup, docid, title, locale) in zip(numbers, docs):
+        body, stand, code, skipped = convert_lesson(soup, mode, locale, L, used_images if a.images else None)
         skipped_images += skipped
         h1 = soup.find("h1")
-        raw = clean(h1.get_text(" ", strip=True)) if h1 else f"Dokument {docid}"
+        raw = clean(h1.get_text(" ", strip=True)) if h1 else f"{L['document']} {docid}"
         if title.startswith(f"{idx}. "):
-            title = title.split(". ", 1)[1]            # Nummer steht schon im Dateinamen
+            title = title.split(". ", 1)[1]            # number is already in the file name
         lessons.append({"n": idx, "raw": title or raw, "body": body, "stand": stand, "code": code,
                         "docid": docid, "title": titles_override.get(idx), "day": None})
 
@@ -415,8 +450,8 @@ def main():
             if "href" in it:
                 m = re.match(r"jwpub://p/[A-Z]+:(\d+)", it["href"])
                 it["docid"] = m.group(1) if m else None
-                it["href"] = convert_href(it["href"], mode)
-    # Lektionen den Stundenplan-Einträgen zuordnen (über die Dokument-ID)
+                it["href"] = convert_href(it["href"], mode, schedule_locale)
+    # match lessons to schedule entries (by document ID)
     entries = [it for d in days for it in d["items"] if "time" in it]
     for d in days:
         for it in d["items"]:
@@ -433,10 +468,10 @@ def main():
             l["title"] = it["title"]
     for l in lessons:
         if not l["title"]:
-            l["title"] = l["raw"]  # Fallback: Originalüberschrift (ggf. per --titles korrigieren)
+            l["title"] = l["raw"]  # fallback: original heading (fix with --titles if needed)
         l["file"] = f"{l['n']:0{max(2, len(str(max(numbers))))}d} {safe_filename(l['title'])}"
 
-    # Verweise innerhalb der Publikation -> Wikilinks (Schulungsunterlagen gibt es auf jw.org nicht)
+    # links within the publication -> wikilinks (school material is not on jw.org)
     if mode != "jwpub":
         def internal(m):
             l = by_docid.get(m.group(2))
@@ -447,29 +482,29 @@ def main():
             l["body"] = re.sub(r"\[([^\[\]]*)\]\([^()\s]*finder\?wtlocale=[A-Z]+&docid=(\d+)[^()\s]*\)", internal, l["body"])
 
     guess = smeta.get("title", "").split("–")[0].strip() if schedule else ""
-    folder = a.folder_name or (safe_filename(guess) if guess and not guess.isupper() else "") or safe_filename(pub_title) or "JW Notizen"
+    folder = a.folder_name or (safe_filename(guess) if guess and not guess.isupper() else "") or safe_filename(pub_title) or L["notes"]
     root = os.path.join(a.out, folder)
     if os.path.exists(root):
         if not a.overwrite:
-            sys.exit(f"FEHLER: {root} existiert bereits. Mit --overwrite wird der Ordner vollständig ersetzt.")
+            sys.exit(f"ERROR: {root} already exists. --overwrite replaces the whole folder.")
         shutil.rmtree(root)
     os.makedirs(root)
     tags = [t for t in ["jw"] + [x.strip() for x in a.tags.split(",") if x.strip()]]
     day_dir = {d["day"]: f"{i:02d}-{d['day']}" for i, d in enumerate(days, 1)}
-    sched_name = "00 Stundenplan"
+    sched_name = f"00 {L['schedule']}"
 
     for l in lessons:
         sub = day_dir.get(l["day"], "")
         os.makedirs(os.path.join(root, sub), exist_ok=True)
-        fm = ["---", f"title: {yaml_str(l['title'])}", f"lektion: {l['n']}"]
+        fm = ["---", f"title: {yaml_str(l['title'])}", f"{L['lesson']}: {l['n']}"]
         if l["stand"]:
-            fm.append(f'stand: "{l["stand"]}"')
+            fm.append(L["edition"] + f': "{l["stand"]}"')
         if l["code"]:
             fm.append(f'code: "{l["code"]}"')
         if l["day"]:
-            fm.append(f"tag: {l['day']}")
+            fm.append(f"{L['day']}: {l['day']}")
         fm += ["tags:"] + [f"  - {t}" for t in tags] + ["---", ""]
-        back = f"← [[{sched_name}|Zurück zum Stundenplan]]\n\n" if schedule else ""
+        back = f"← [[{sched_name}|{L['back']}]]\n\n" if schedule else ""
         md = "\n".join(fm) + f"# {l['title']}\n\n{back}{l['body']}\n"
         open(os.path.join(root, sub, l["file"] + ".md"), "w", encoding="utf-8").write(md)
 
@@ -477,33 +512,33 @@ def main():
         def link_of(it):
             l = it.get("lesson")
             return f"[[{l['file']}\\|{l['title']}]]" if l else it["title"]
-        table = schedule_table(days, link_of)
-        st = smeta.get("title") or "Stundenplan"
-        st = st if not st.isupper() else f"{folder} – Stundenplan"
+        table = schedule_table(days, link_of, L, smeta["h12"])
+        st = smeta.get("title") or L["schedule"]
+        st = st if not st.isupper() else f"{folder} – {L['schedule']}"
         fm = ["---", f"title: {yaml_str(st)}"]
         if smeta.get("stand"):
-            fm.append(f'stand: "{smeta["stand"]}"')
+            fm.append(L["edition"] + f': "{smeta["stand"]}"')
         if smeta.get("code"):
             fm.append(f'code: "{smeta["code"]}"')
-        fm += ["tags:"] + [f"  - {t}" for t in tags + ["stundenplan"]] + ["---", ""]
-        md = fm + [f"# {st}", ""] + table + ["", "> [!info] Legende", "> (m) = Medien", ""]
+        fm += ["tags:"] + [f"  - {t}" for t in tags + [L["schedule"].lower()]] + ["---", ""]
+        md = fm + [f"# {st}", ""] + table + ["", f"> [!info] {L['legend']}", f"> (m) = {L['media']}", ""]
         open(os.path.join(root, sched_name + ".md"), "w", encoding="utf-8").write("\n".join(md))
     else:
         idx = ["---", f"title: {yaml_str(folder)}", "tags:"] + [f"  - {t}" for t in tags] + ["---", "", f"# {folder}", ""]
         idx += [f"{l['n']}. [[{l['file']}|{l['title']}]]" for l in lessons]
-        open(os.path.join(root, "00 Übersicht.md"), "w", encoding="utf-8").write("\n".join(idx) + "\n")
+        open(os.path.join(root, f"00 {L['overview']}.md"), "w", encoding="utf-8").write("\n".join(idx) + "\n")
 
     missing = []
     for name in dict.fromkeys(used_images):
         if name not in media:
             missing.append(name)
             continue
-        os.makedirs(os.path.join(root, "Medien"), exist_ok=True)
+        os.makedirs(os.path.join(root, L["media"]), exist_ok=True)
         z, member = media[name]
-        with open(os.path.join(root, "Medien", name), "wb") as fh:
+        with open(os.path.join(root, L["media"], name), "wb") as fh:
             fh.write(z.read(member))
 
-    # Prüfung: alle Wikilinks lösen auf
+    # check: every wikilink resolves
     names = {f[:-3] for _, _, fs in os.walk(root) for f in fs if f.endswith(".md")}
     names |= {f for _, _, fs in os.walk(root) for f in fs if not f.endswith(".md")}
     broken = []
@@ -514,16 +549,16 @@ def main():
                     broken.append((f, target))
     leftover = sum(open(os.path.join(dp, f), encoding="utf-8").read().count("jwpub://")
                    for dp, _, fs in os.walk(root) for f in fs if f.endswith(".md")) if mode != "jwpub" else 0
-    print(f"Ordner: {root}")
-    print(f"Lektionen: {len(lessons)} | Stundenplan: {'ja' if schedule else 'nein'} | Links: {mode}")
-    print(f"Defekte Wikilinks: {broken or 'keine'} | verbliebene jwpub-Links: {leftover}")
+    print(f"Folder: {root}")
+    print(f"Lessons: {len(lessons)} | Schedule: {'yes' if schedule else 'no'} | Links: {mode} | Language: {lang}")
+    print(f"Broken wikilinks: {broken or 'none'} | Remaining jwpub links: {leftover}")
     if skipped_images:
-        print(f"HINWEIS: {skipped_images} Bilder nicht übernommen" + ("." if a.images else " – mit --images nach Medien/ übernehmen."))
+        print(f"NOTE: {skipped_images} images not copied" + ("." if a.images else " - use --images to include them."))
     if missing:
-        print(f"HINWEIS: Bilder fehlen in der Publikation: {missing}")
+        print(f"NOTE: Images missing from the publication: {missing}")
     upper = [l["n"] for l in lessons if l["title"].isupper()]
     if upper:
-        print(f"HINWEIS: Titel in GROSSBUCHSTABEN bei Lektion {upper} – per --titles korrigieren.")
+        print(f"NOTE: Titles in ALL CAPS for lesson {upper} - fix with --titles.")
     if a.zip:
         z = shutil.make_archive(os.path.join(a.out, safe_filename(folder) + " Obsidian"), "zip", a.out, folder)
         print(f"ZIP: {z}")

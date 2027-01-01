@@ -1,4 +1,4 @@
-Die Entschlüsselung und das Auslesen von .jwpub-Dateien in convert.py sind angelehnt an
+Decryption and reading of .jwpub files in convert.py are adapted from
 https://github.com/thenights20/jwpub-toolkit (src/jwpub_toolkit/crypto.py, extractor.py).
 
 MIT License

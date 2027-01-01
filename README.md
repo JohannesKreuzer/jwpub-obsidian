@@ -1,43 +1,44 @@
 # jwpub-obsidian
 
-Ein Skill für KI-Assistenten (ChatGPT, Codex, Grok Build, Gemini CLI, Claude und andere), der `.jwpub`-Dateien direkt in bereinigte Obsidian-Notizen umwandelt.
+A skill for AI assistants (ChatGPT, Codex, Grok Build, Gemini CLI, Claude and others) that converts `.jwpub` files directly into clean Obsidian notes.
 
-- Titel, Reihenfolge und Dokument-IDs aus der Datenbank der `.jwpub`-Datei
-- Bibelstellen und Publikationen als `https://www.jw.org/finder`-Links, Verweise innerhalb der Publikation als Wikilinks
-- Stundenpläne als Tabelle mit einem Ordner pro Wochentag (deutsche Wochentage)
-- Überschriften, verschachtelte Listen und Tabellen; Bilder auf Wunsch
+- Titles, order and document IDs from the database inside the `.jwpub` file
+- Bible verses and publications as `https://www.jw.org/finder` links in the publication's language, links within the publication as wikilinks
+- Schedules as a table with one folder per weekday (German and English)
+- Headings, nested lists and tables; images on request
+- Generated labels in German for German publications, in English for all others
 
-Das Repository enthält keine Publikationen oder Auszüge daraus. Bitte beim Weitergeben der erzeugten Notizen die Nutzungsbedingungen von jw.org beachten. Dies ist kein offizielles Projekt von Jehovas Zeugen.
+This repository contains no publications or excerpts from them. Please follow the jw.org terms of use when sharing notes you create. This is not an official project of Jehovah's Witnesses.
 
 ## Installation
 
-Der Skill folgt dem offenen Standard [Agent Skills](https://agentskills.io). Der Ordner `skills/jwpub-obsidian` ist für alle Programme derselbe, nur der Ablageort unterscheidet sich.
+The skill follows the open [Agent Skills](https://agentskills.io) standard. The folder `skills/jwpub-obsidian` is the same for every program; only the location differs.
 
-Zuerst das Repository holen:
+First get the repository:
 
 ```bash
 git clone https://github.com/JohannesKreuzer/jwpub-obsidian.git
 cd jwpub-obsidian
 ```
 
-### Codex, ChatGPT-Desktop-App, Grok Build, Gemini CLI
+### Codex, ChatGPT desktop app, Grok Build, Gemini CLI
 
-Diese Programme lesen denselben persönlichen Ordner:
+These programs read the same personal folder:
 
 ```bash
 mkdir -p ~/.agents/skills && cp -R skills/jwpub-obsidian ~/.agents/skills/
 ```
 
-Nur für ein Projekt: in Codex, Gemini CLI und im Agents Window von Grok Build nach `.agents/skills/` im Projekt kopieren, in der Terminal-Oberfläche von Grok Build nach `.grok/skills/`.
+For a single project: copy it to `.agents/skills/` in the project for Codex, Gemini CLI and the Agents Window of Grok Build, or to `.grok/skills/` for the terminal interface of Grok Build.
 
-### Codex und ChatGPT als Plugin
+### Codex and ChatGPT as a plugin
 
 ```bash
 codex plugin marketplace add JohannesKreuzer/jwpub-obsidian
 codex plugin add jwpub-obsidian@jwpub-obsidian
 ```
 
-Für die ChatGPT-Desktop-App genügt der erste Befehl: App neu starten und das Plugin im Plugin-Verzeichnis installieren. ChatGPT im Web und auf dem Handy unterstützt Skills nur über Plugins; ob ein selbst hinzugefügtes Plugin dort erscheint, hängt von Konto und Workspace ab.
+For the ChatGPT desktop app the first command is enough: restart the app and install the plugin from the plugin directory. ChatGPT on the web and on mobile supports skills only through plugins; whether a plugin you added yourself appears there depends on your account and workspace.
 
 ### Claude Code
 
@@ -46,46 +47,47 @@ claude plugin marketplace add JohannesKreuzer/jwpub-obsidian
 claude plugin install jwpub-obsidian@jwpub-obsidian
 ```
 
-Oder nur den Skill kopieren:
+Or copy only the skill:
 
 ```bash
 mkdir -p ~/.claude/skills && cp -R skills/jwpub-obsidian ~/.claude/skills/
 ```
 
-In der Claude-App: das Repository als ZIP herunterladen und als Plugin hochladen.
+In the Claude app: download the repository as a ZIP and upload it as a plugin.
 
-### Andere Programme
+### Other programs
 
-Unterstützt das Programm Agent Skills, den Ordner `skills/jwpub-obsidian` in dessen Skill-Ordner kopieren. Sonst das Repository öffnen (`AGENTS.md` verweist auf die Anleitung) oder den Assistenten bitten, `skills/jwpub-obsidian/SKILL.md` zu lesen und zu befolgen. Er muss Shell-Befehle ausführen können.
+If the program supports Agent Skills, copy `skills/jwpub-obsidian` into its skills folder. Otherwise open the repository (`AGENTS.md` points to the instructions) or ask the assistant to read and follow `skills/jwpub-obsidian/SKILL.md`. It must be able to run shell commands.
 
-### Benutzen
+### Usage
 
-> Wandle publikation.jwpub in Obsidian-Notizen um.
+> Convert publication.jwpub into Obsidian notes.
 
-Falls der Skill nicht von selbst startet: in Codex mit `$jwpub-obsidian`, in ChatGPT mit `@` auswählen.
+If the skill does not start by itself: select it with `$jwpub-obsidian` in Codex or with `@` in ChatGPT.
 
-## Direkt verwenden
+## Use without an assistant
 
-Benötigt Python 3.9+, `beautifulsoup4` und entweder das Paket `cryptography` oder das Programm `openssl`.
+Requires Python 3.9+, `beautifulsoup4` and either the `cryptography` package or the `openssl` program.
 
 ```bash
 pip install -r skills/jwpub-obsidian/scripts/requirements.txt
-python3 skills/jwpub-obsidian/scripts/convert.py --out ausgabe --zip publikation.jwpub
+python3 skills/jwpub-obsidian/scripts/convert.py --out output --zip publication.jwpub
 ```
 
-| Option | Wirkung |
+| Option | Effect |
 | --- | --- |
-| `--folder-name NAME` | Name des Ordners |
-| `--tags a,b` | zusätzliche Tags |
-| `--images` | Bilder übernehmen |
-| `--links jworg\|jwpub\|jwlibrary` | Linkform (Standard: `jworg`) |
-| `--titles titel.json` | Titel überschreiben |
-| `--overwrite` | vorhandenen Zielordner vollständig ersetzen |
+| `--lang auto\|de\|en` | language of generated labels (default: `auto`, from the publication) |
+| `--folder-name NAME` | name of the folder |
+| `--tags a,b` | additional tags |
+| `--images` | include images |
+| `--links jworg\|jwpub\|jwlibrary` | link form (default: `jworg`) |
+| `--titles titles.json` | override titles |
+| `--overwrite` | completely replace an existing output folder |
 
-## Herkunft
+## Credits
 
-Das Lesen und Entschlüsseln der `.jwpub`-Dateien ist angelehnt an [jwpub-toolkit](https://github.com/thenights20/jwpub-toolkit) von Dario Ragusa (MIT-Lizenz, siehe `skills/jwpub-obsidian/scripts/LICENSE-jwpub-toolkit.txt`).
+Reading and decrypting `.jwpub` files is adapted from [jwpub-toolkit](https://github.com/thenights20/jwpub-toolkit) by Dario Ragusa (MIT license, see `skills/jwpub-obsidian/scripts/LICENSE-jwpub-toolkit.txt`).
 
-## Lizenz
+## License
 
-MIT, siehe [LICENSE](LICENSE). Für die aus jwpub-toolkit übernommenen Teile gilt dessen MIT-Lizenz mit dem dort genannten Urheber.
+MIT, see [LICENSE](LICENSE). The parts adapted from jwpub-toolkit are covered by its MIT license and the copyright holder named there.

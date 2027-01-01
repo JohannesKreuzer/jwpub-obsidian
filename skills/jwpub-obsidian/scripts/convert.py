@@ -13,7 +13,10 @@ Aufruf:
   überschreibt Titel pro Lektionsnummer.
 """
 import argparse, hashlib, io, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, zipfile, zlib
-from bs4 import BeautifulSoup, NavigableString
+try:
+    from bs4 import BeautifulSoup, NavigableString
+except ImportError:
+    sys.exit("FEHLER: Das Python-Paket 'beautifulsoup4' fehlt (pip install beautifulsoup4).")
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 

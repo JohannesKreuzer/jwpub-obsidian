@@ -1,0 +1,21 @@
+{
+  "name": "jwpub-obsidian",
+  "interface": {
+    "displayName": "JWPUB → Obsidian"
+  },
+  "plugins": [
+    {
+      "name": "jwpub-obsidian",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/JohannesKreuzer/jwpub-obsidian.git",
+        "ref": "main"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

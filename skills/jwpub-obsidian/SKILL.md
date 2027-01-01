@@ -1,11 +1,15 @@
 ---
 name: jwpub-obsidian
-description: Wandelt .jwpub-Dateien (JW-Library-Publikationen, Schulungen, Lerneinheiten, Kursunterlagen, Stundenpläne) direkt in bereinigte Obsidian-Notizen um, mit https://www.jw.org/finder-Links, Wikilinks innerhalb der Publikation, Stundenplan-Tabelle (Tage als Spalten), Ordnern pro Wochentag und ZIP. Verwenden, sobald eine .jwpub-Datei hochgeladen oder genannt wird und konvertiert, exportiert oder in Obsidian, Markdown, Notizen oder einen „Vault“ übernommen werden soll.
+description: "Wandelt .jwpub-Dateien (JW-Library-Publikationen, Schulungen, Lerneinheiten, Kursunterlagen, Stundenpläne) direkt in bereinigte Obsidian-Notizen um, mit https://www.jw.org/finder-Links, Wikilinks innerhalb der Publikation, Stundenplan-Tabelle (Tage als Spalten), Ordnern pro Wochentag und ZIP. Verwenden, sobald eine .jwpub-Datei hochgeladen oder genannt wird und konvertiert, exportiert oder in Obsidian, Markdown, Notizen oder einen „Vault“ übernommen werden soll. (English: converts .jwpub files into clean Obsidian Markdown notes.)"
+license: MIT
+compatibility: Benötigt Python 3.9+, beautifulsoup4 und entweder das Paket cryptography oder das Programm openssl. Kein Internetzugriff nötig, wenn beides vorhanden ist.
 ---
 
 # JWPUB-Dateien → Obsidian-Notizen
 
-Der Nutzer gibt eine oder mehrere `.jwpub`-Dateien an. Andere Eingaben (z. B. HTML-Exporte) werden nicht unterstützt; frage dann nach der `.jwpub`-Datei. Er möchte daraus einen Obsidian-Ordner, den er direkt in seinen Vault ziehen kann. Antworte auf Deutsch.
+Der Nutzer gibt eine oder mehrere `.jwpub`-Dateien an. Andere Eingaben (z. B. HTML-Exporte) werden nicht unterstützt; frage dann nach der `.jwpub`-Datei. Er möchte daraus einen Obsidian-Ordner, den er direkt in seinen Vault ziehen kann. Antworte in der Sprache des Nutzers.
+
+`<skill>` steht unten für den Ordner, in dem diese `SKILL.md` liegt. Die Anleitung setzt nur voraus, dass du Dateien lesen und Shell-Befehle ausführen kannst. Geht das in deiner Umgebung nicht, sage das und nenne dem Nutzer den Befehl zum Selbstausführen.
 
 ## Ablauf
 
@@ -15,11 +19,11 @@ Der Nutzer gibt eine oder mehrere `.jwpub`-Dateien an. Andere Eingaben (z. B. HT
 
 3. **Skript ausführen** (Uploads sind unveränderliche Originale; das Skript liest sie nur):
    ```bash
-   python3 -I <skill>/scripts/convert.py --out /home/claude/out \
+   python3 -I <skill>/scripts/convert.py --out <Ausgabeordner> \
      --folder-name "<Ordner>" --tags "<thema>,<kurs>" --zip <Datei>.jwpub
    ```
-   Läuft der Skill lokal auf dem Mac, `--out` auf einen temporären Ordner setzen und das Ergebnis erst danach in den Vault kopieren.
-   Benötigt `beautifulsoup4` und zusätzlich das Python-Paket `cryptography` **oder** das Programm `openssl` (das Skript nimmt, was da ist). Fehlt etwas: in einem venv installieren.
+   `<Ausgabeordner>` ist ein temporärer bzw. beschreibbarer Ordner, nicht der Vault selbst. Das Ergebnis erst danach in den Vault kopieren. Unter Windows heißt der Befehl meist `py -3` statt `python3`.
+   Benötigt `beautifulsoup4` und zusätzlich das Python-Paket `cryptography` **oder** das Programm `openssl` (das Skript nimmt, was da ist). Fehlt etwas: `python3 -m venv <venv>` anlegen und darin `pip install -r <skill>/scripts/requirements.txt` ausführen.
    Optionen:
    - `--links jworg` (Standard: `https://www.jw.org/finder?…` für Bibelstellen und Publikationen) | `jwpub` (Original behalten) | `jwlibrary` (altes Schema `jwlibrary://`; funktioniert mit der neuen JW-Library-App nicht mehr, nur auf ausdrücklichen Wunsch)
    - `--images` – Bilder aus der `.jwpub` nach `Medien/` kopieren und einbetten. Ohne die Option meldet das Skript nur die Anzahl; bei vielen Bildern wird der Ordner groß (S-34: 66 MB), also vorher fragen
@@ -34,9 +38,9 @@ Der Nutzer gibt eine oder mehrere `.jwpub`-Dateien an. Andere Eingaben (z. B. HT
 
 5. **Ausgabe des Skripts lesen.** Es meldet defekte Wikilinks und verbliebene jwpub-Links. Beides sollte „keine“ bzw. 0 sein; sonst Ursache beheben, bevor du lieferst.
 
-6. **Stichprobe ansehen** – eine Lektion und ggf. `00 Stundenplan.md` mit `sed -n` überfliegen: Listen eingerückt, Links ohne Satzzeichen im Linktext, Kästen für Hinweis/Quellen.
+6. **Stichprobe ansehen** – eine Lektion und ggf. `00 Stundenplan.md` überfliegen: Listen eingerückt, Links ohne Satzzeichen im Linktext, Kästen für Hinweis/Quellen.
 
-7. **Liefern** mit `SendUserFile` (ZIP, `display: attach`). Danach kurz auf Deutsch zusammenfassen: Anzahl Notizen, Ordnerstruktur, Linkform, Auffälligkeiten (fast leere Lektionen, Verweise auf mehrere Dokumente, fremdsprachige Links wie `wtlocale=E`). Ein Satz, dass Absatzbereiche (`par=6-7`) einmal getestet werden sollten.
+7. **Liefern:** das ZIP als Datei bzw. Download bereitstellen oder, wenn du auf dem Rechner des Nutzers arbeitest, den Pfad nennen. Danach kurz zusammenfassen: Anzahl Notizen, Ordnerstruktur, Linkform, Auffälligkeiten (fast leere Lektionen, Verweise auf mehrere Dokumente, fremdsprachige Links wie `wtlocale=E`). Ein Satz, dass Absatzbereiche (`par=6-7`) einmal getestet werden sollten.
 
 ## Was das Skript erzeugt
 
